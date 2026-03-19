@@ -1,0 +1,64 @@
+provider: aws
+profile: clinical-trials-fetcher
+region: ap-south-1
+default: true  # primary storage
+
+buckets:
+  clinical-trials-pdfs:
+    name: clinical-trials-pdfs-prod-ap-south-1--aps1-az1--x-s3  # Directory bucket in ap-south-1a
+    region: ap-south-1
+    versioning: true
+    encryption: AES256
+    lifecycle_days: 365  # move to glacier after 1 year
+    
+    paths:
+      raw: "raw/{source}/{year}/{month}/{day}/{nct_id}/{pdf_type}.pdf"
+      metadata: "metadata/{source}/{year}/{month}/{day}/{nct_id}.json"
+      manifests: "manifests/{source}/{run_id}.json"
+      quality_reports: "quality/{source}/{date}/sample_{sample_id}.json"
+
+  metrics-store:
+    name: graphrag-metrics
+    region: ap-south-1
+    versioning: false
+    encryption: AES256
+    lifecycle_days: 90  # metrics stored for 3 months
+    
+    paths:
+      cost_reports: "cost/{year}/{month}/daily.json"
+      performance: "performance/{year}/{month}/latency.json"
+      fallback_events: "fallback/{year}/{month}/events.json"
+
+retry:
+  max_attempts: 3
+  backoff_factor: 1.5
+  jitter: true  # add random jitter to avoid thundering herd
+
+multipart:
+  threshold_mb: 100  # use multipart upload for files >100MB
+  chunk_size_mb: 10
+
+cost:
+  storage_per_gb: 0.023  # standard tier
+  glacier_per_gb: 0.004  # after lifecycle transition
+  put_requests: 0.005  # per 1000 requests
+  get_requests: 0.0004  # per 1000 requests
+  
+  tracking:
+    enabled: true
+    tag_uploads: true  # tag objects with cost center
+    tags:
+      project: multi-cloud-graphrag
+      source: clinical_trials
+      environment: production
+
+monitoring:
+  cloudwatch_metrics: true
+  namespace: "GraphRAG/ClinicalTrials"
+  alarms:
+    upload_failure_rate:
+      threshold: 0.05
+      period_seconds: 300
+    bucket_size_gb:
+      threshold: 100
+      period_days: 7

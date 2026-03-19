@@ -1,0 +1,61 @@
+provider: azure
+connection_string: "${AZURE_STORAGE_CONNECTION_STRING}"  # from env var
+default: false  # fallback storage
+account: "${AZURE_STORAGE_ACCOUNT}"
+resource_group: "${AZURE_STORAGE_RESOURCE_GROUP}"
+location: centralindia
+
+containers:
+  clinical-trials-fallback:
+    name: clinical-trials-fallback
+    access_level: private
+    versioning: true
+    default_encryption: true
+
+    paths:
+      raw: "raw/{source}/{year}/{month}/{day}/{nct_id}/{pdf_type}.pdf"
+      metadata: "metadata/{source}/{year}/{month}/{day}/{nct_id}.json"
+      manifests: "manifests/{source}/{run_id}.json"
+
+  metrics-fallback:
+    name: graphrag-metrics-fallback
+    access_level: private
+    versioning: false
+    
+    paths:
+      fallback_events: "fallback/{year}/{month}/events.json"
+      cost_alerts: "alerts/cost/{date}.json"
+
+retry:
+  max_attempts: 3
+  backoff_factor: 2.0
+  timeout_seconds: 60
+
+cost:
+  hot_storage_per_gb: 0.018  # hot tier
+  cool_storage_per_gb: 0.01  # cool tier after 30 days
+  write_operations: 0.05  # per 10,000 operations
+  read_operations: 0.004  # per 10,000 operations
+  
+  tracking:
+    enabled: true
+    budget_daily: 5  # fallback budget per day
+    alert_when_percent: 80
+    tags:
+      project: multi-cloud-graphrag
+      source: clinical_trials
+      tier: fallback
+
+fallback_triggers:
+  - aws_s3_unavailable
+  - aws_s3_throttling
+  - cost_threshold_exceeded  # if AWS costs exceed budget
+  - manual_override
+
+monitoring:
+  azure_monitor: true
+  log_analytics_workspace: "${AZURE_WORKSPACE_ID}"
+  alerts:
+    fallback_activated:
+      severity: 2
+      action_group: "email-infra-team"

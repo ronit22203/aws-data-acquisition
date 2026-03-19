@@ -1,0 +1,34 @@
+# Multi-cloud storage provider chain
+# Controls provider ordering, failover conditions, and routing to bucket/container keys
+# Individual provider settings (auth, retry, cost) live in their respective YAML files
+
+chain:
+  - provider: aws_s3
+    priority: 1
+    default: true
+
+  - provider: azure_blob
+    priority: 2
+    default: false
+
+  - provider: local
+    priority: 99
+    default: false
+
+# Error types that trigger failover to the next provider in the chain
+failover_on:
+  - connection_error
+  - timeout
+  - throttling
+  - service_unavailable
+  - cost_threshold_exceeded
+
+# Consecutive failures before skipping a provider for the rest of this run
+max_consecutive_failures: 3
+
+# Maps provider names to the specific bucket/container key to use from their YAML
+routing:
+  aws_s3:
+    bucket_key: clinical-trials-pdfs   # key in aws_s3.yml -> buckets
+  azure_blob:
+    container_key: clinical-trials-fallback   # key in azure_blob.yml -> containers

@@ -1,0 +1,28 @@
+# Catastrophic Tier
+
+provider: local
+enabled: true
+priority: 99  # last resort
+
+paths:
+  base_dir: "./temp/fallback"
+  raw: "{base_dir}/raw/{source}/{year}/{month}/{day}/{nct_id}/"
+  metadata: "{base_dir}/metadata/{source}/{year}/{month}/{day}/"
+  manifests: "{base_dir}/manifests/{source}/"
+
+retention_days: 7  # delete local copies after 7 days
+
+triggers:
+  - both_clouds_unavailable
+  - budget_exhausted  # daily cloud budget hit
+  - network_isolation  # no internet connectivity
+
+cleanup:
+  enabled: true
+  schedule: "0 2 * * *"  # 2am daily
+  min_free_space_gb: 10
+
+metrics:
+  track_disk_usage: true
+  track_file_count: true
+  alert_at_percent: 90  # disk usage alert

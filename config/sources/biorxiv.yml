@@ -1,0 +1,118 @@
+name: biorxiv
+description: "Fetch medical preprint PDFs from bioRxiv via the arXiv API (q-bio papers with 10.1101 DOIs)"
+type: api
+enabled: true
+
+api:
+  base_url: "https://arxiv.org"
+  # arXiv API is used to search; PDF URLs are served directly from arxiv.org
+  search_endpoint: "/search/"
+  pdf_url_pattern: "https://arxiv.org/pdf/{arxiv_id}"
+  timeout_seconds: 60
+  max_retries: 3
+  user_agent: "Multi-Cloud-GraphRAG/1.0 (https://github.com/YOUR-USERNAME/data-acquisition-multicloud)"
+
+rate_limit:
+  # arXiv recommends no more than 3 req/s; stay conservative
+  calls_per_minute: 30
+  concurrency: 2
+  burst_size: 5
+
+search:
+  default_query: "cancer immunotherapy"
+  # Restrict to bioRxiv (10.1101 DOI prefix or q-bio arXiv category)
+  biorxiv_filter: "(all:bioRxiv OR all:q-bio)"
+  max_results_per_query: 50  # fetch 2x target so filtering leaves enough
+  max_pdfs_per_run: 20
+  sort_by: "submittedDate"  # options: relevance | submittedDate | lastUpdatedDate
+  # Medical keyword categories mirrored from bioRxiv-medical-pdfs/medical_keywords.py
+  categories:
+    oncology:       [cancer, tumor, oncology, carcinoma, metastasis, chemotherapy, neoplasm, malignant]
+    cardiology:     [heart, cardiac, cardiovascular, myocardial, arrhythmia, hypertension, atherosclerosis]
+    neurology:      [brain, neural, neuro, stroke, alzheimer, parkinson, epilepsy, dementia]
+    infectious_disease: [virus, bacterial, infection, pandemic, covid, pathogen, antibiotic, viral]
+    immunology:     [immune, antibody, vaccine, immunotherapy, cytokine, autoimmune, inflammation]
+    genetics:       [mutation, gene, genetic, variant, genome, CRISPR, genomic, hereditary]
+    pharmacology:   [drug, therapeutic, treatment, compound, pharmacology, dosage, efficacy]
+    diagnostics:    [biomarker, diagnostic, imaging, detection, screening, MRI, radiology, pathology]
+    epidemiology:   [epidemiology, prevalence, incidence, cohort, population, mortality, morbidity]
+    public_health:  [public health, healthcare, policy, intervention, prevention, global health]
+
+storage:
+  primary:
+    provider: aws
+    bucket: "clinical-trials-pdfs"
+    region: "ap-south-1"
+    prefix: "raw/biorxiv/"
+
+  fallback:
+    provider: azure
+    container: "clinical-trials-fallback"
+    prefix: "raw/biorxiv/"
+
+metadata:
+  version: "1.0"
+  include_fields:
+    - nct_id          # arxiv_id used as the record identifier
+    - brief_title
+    - official_title
+    - lead_sponsor_name   # first author
+    - study_type          # primary arXiv category
+    - last_update_post_date  # published date
+  custom_fields:
+    - fetched_at
+    - source_version
+    - pdf_type
+    - doi
+    - authors
+    - summary
+    - arxiv_id
+
+processing:
+  tiers:
+    primary:
+      type: gpu_spot
+      instance: g4dn.xlarge
+      max_cost_per_hour: 0.15
+      timeout_minutes: 30
+
+    fallback_1:
+      type: azure_di
+      max_cost_per_page: 0.0015
+      timeout_minutes: 10
+
+    fallback_2:
+      type: cpu_tesseract
+      max_cost_per_hour: 0.01
+      timeout_minutes: 60
+
+  quality_thresholds:
+    min_entity_accuracy: 0.85
+    max_hallucination_rate: 0.05
+
+metrics:
+  enabled: true
+  push_to_prometheus: true
+  track:
+    - download_duration
+    - upload_duration
+    - file_size_bytes
+    - fallback_reason
+    - cost_per_document
+
+  alerts:
+    fallback_rate_threshold: 0.15
+    cost_spike_threshold: 50
+    silent_failure_threshold: 0.01
+
+cost_tracking:
+  budget_daily: 10
+  budget_monthly: 50
+  alert_at_percent: 80
+
+  rates:
+    gpu_spot: 0.12        # per hour
+    azure_di: 0.0015      # per page
+    cpu_tesseract: 0.01   # per hour
+    s3_storage: 0.023     # per GB per month
+    metadata_storage: 0.0001  # per 1000 objects

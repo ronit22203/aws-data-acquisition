@@ -1,0 +1,88 @@
+# PubMed Central (PMC) fetcher configuration
+# All values consumed by src/fetchers/pubmed.py — nothing hardcoded there
+
+name: pubmed
+description: "Fetch full-text PDFs from PubMed Central (PMC) via NCBI E-utilities"
+type: api
+enabled: true
+
+api:
+  base_url: "https://eutils.ncbi.nlm.nih.gov/entrez/eutils"
+  search_endpoint: "/esearch.fcgi"
+  summary_endpoint: "/esummary.fcgi"
+  pdf_base_url: "https://www.ncbi.nlm.nih.gov/pmc/articles"
+
+  # PMC Open Access service — validates OA status and returns actual download URL
+  oa_service_url: "https://www.ncbi.nlm.nih.gov/pmc/utils/oa/oa.fcgi"
+  # HTTPS mirror of the NCBI FTP server (ftp:// → https://)
+  ftp_https_mirror: "https://ftp.ncbi.nlm.nih.gov"
+
+  # PDF URL — only used as fallback; prefer OA service links
+  pdf_patterns:
+    fulltext: "https://www.ncbi.nlm.nih.gov/pmc/articles/PMC{nct_id}/pdf/"
+
+  # Minimum valid PDF size — anything smaller is an error page
+  min_pdf_bytes: 51200  # 50 KB
+
+  timeout_seconds: 30
+  max_retries: 3
+  # NCBI requires tool + email in User-Agent for E-utilities
+  user_agent: "Multi-Cloud-GraphRAG/1.0 (tool=multi-cloud-graphrag; email=contact@example.com)"
+  # Optional: set NCBI_API_KEY env var to raise rate limit from 3 → 10 req/s
+  api_key_env: "NCBI_API_KEY"
+
+rate_limit:
+  calls_per_minute: 180   # 3 req/s without API key (NCBI limit)
+  concurrency: 3
+  burst_size: 5
+
+search:
+  db: pmc                          # Search PMC (full-text open-access articles)
+  default_query: "cancer immunotherapy"
+  max_studies_per_query: 100
+  max_pdfs_per_run: 50
+  # Filter to Open Access articles with free full text available
+  open_access_filter: "open access[filter]"
+  fields:                          # Metadata fields extracted from esummary response
+    - uid
+    - title
+    - source
+    - authors
+    - pubdate
+    - fulljournalname
+    - doi
+
+storage:
+  primary:
+    provider: aws
+    bucket: "clinical-trials-pdfs"
+    region: "ap-south-1"
+    prefix: "raw/pubmed/"
+
+  fallback:
+    provider: azure
+    container: "clinical-trials-fallback"
+    prefix: "raw/pubmed/"
+
+metadata:
+  version: "1.0"
+  include_fields:
+    - pmcid
+    - title
+    - journal
+    - authors
+    - pubdate
+    - doi
+  custom_fields:
+    - fetched_at
+    - source_version
+    - pdf_type
+    - processing_tier
+
+cost_tracking:
+  budget_daily: 10
+  budget_monthly: 50
+  alert_at_percent: 80
+  rates:
+    s3_storage: 0.023
+    metadata_storage: 0.0001

@@ -1,0 +1,150 @@
+# Defines the API endpoints for ClinicalTrials.gov
+# Sets rate limits to be a good citizen
+# Configures multi-cloud storage (AWS primary, Azure fallback)
+# Specifies metadata fields to extract
+# Defines processing tiers with cost controls
+# Enables metrics tracking for everything
+# Includes chaos engineering parameters to simulate failures
+# Sets quality thresholds for validation
+# Tracks costs with daily/monthly budgets
+# All configurable without touching code
+
+
+name: clinical_trials
+description: "Fetch protocol and results PDFs from ClinicalTrials.gov with multi-cloud fallback"
+type: api
+enabled: true
+
+api:
+  base_url: "https://clinicaltrials.gov"
+  search_endpoint: "/api/v2/studies"
+  pdf_patterns:
+    protocol: "https://clinicaltrials.gov/ProvidedDocs/{last_two}/{nct_id}/Prot_{nct_id}.pdf"
+    results: "https://clinicaltrials.gov/ProvidedDocs/{last_two}/{nct_id}/Results_{nct_id}.pdf"
+  timeout_seconds: 30
+  max_retries: 3
+  user_agent: "Multi-Cloud-GraphRAG/1.0 (https://github.com/YOUR-USERNAME/data-acquisition-multicloud)"
+
+rate_limit:
+  calls_per_minute: 100  # ClinicalTrials.gov limit
+  concurrency: 3
+  burst_size: 10
+
+search:
+  default_query: "cancer immunotherapy"
+  max_studies_per_query: 100
+  max_pdfs_per_run: 50
+  fields:
+    - nct_id
+    - brief_title
+    - official_title
+    - overall_status
+    - lead_sponsor_name
+    - study_type
+    - phase
+    - enrollment_count
+    - last_update_post_date
+
+storage:
+  primary:
+    provider: aws
+    bucket: "clinical-trials-pdfs"
+    region: "ap-south-1"
+    prefix: "raw/clinical_trials/"
+  
+  fallback:
+    provider: azure
+    container: "clinical-trials-fallback"
+    prefix: "raw/clinical_trials/"
+
+metadata:
+  version: "1.0"
+  include_fields:
+    - nct_id
+    - brief_title
+    - overall_status
+    - lead_sponsor_name
+    - study_type
+    - phase
+    - enrollment_count
+    - last_update_post_date
+  custom_fields:
+    - fetched_at
+    - source_version
+    - pdf_type
+    - processing_tier
+
+processing:
+  tiers:
+    primary:
+      type: gpu_spot
+      instance: g4dn.xlarge
+      max_cost_per_hour: 0.15
+      timeout_minutes: 30
+    
+    fallback_1:
+      type: azure_di
+      max_cost_per_page: 0.0015
+      timeout_minutes: 10
+    
+    fallback_2:
+      type: cpu_tesseract
+      max_cost_per_hour: 0.01
+      timeout_minutes: 60
+  
+  quality_thresholds:
+    min_entity_accuracy: 0.85
+    max_hallucination_rate: 0.05
+    required_fields:
+      - drug_names
+      - dosages
+      - dates
+
+metrics:
+  enabled: true
+  push_to_prometheus: true
+  track:
+    - download_duration
+    - upload_duration
+    - file_size_bytes
+    - fallback_reason
+    - cost_per_document
+    - extraction_quality
+  
+  alerts:
+    fallback_rate_threshold: 0.15
+    cost_spike_threshold: 50  # dollars per day
+    silent_failure_threshold: 0.01
+
+chaos:
+  enabled: true
+  simulate_failures:
+    spot_termination_probability: 0.05
+    api_rate_limit_probability: 0.02
+    s3_unavailable_probability: 0.01
+    azure_di_throttle_probability: 0.03
+  
+  recovery_targets:
+    spot_termination_seconds: 45
+    api_rate_limit_seconds: 10
+    cloud_failover_seconds: 120
+
+quality_validation:
+  sample_rate: 0.1  # validate 10% of PDFs manually
+  metrics:
+    recall_5_target: 0.85
+    ndcg_5_target: 0.80
+    entity_accuracy_target: 0.90
+    hallucination_rate_max: 0.03
+
+cost_tracking:
+  budget_daily: 10  # dollars
+  budget_monthly: 50
+  alert_at_percent: 80
+  
+  rates:
+    gpu_spot: 0.12  # per hour
+    azure_di: 0.0015  # per page
+    cpu_tesseract: 0.01  # per hour
+    s3_storage: 0.023  # per GB per month
+    metadata_storage: 0.0001  # per 1000 objects
